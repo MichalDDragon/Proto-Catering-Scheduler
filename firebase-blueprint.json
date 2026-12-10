@@ -1,0 +1,306 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private employee profile containing PII such as email and phone number.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "email": { "type": "string", "format": "email", "maxLength": 200 },
+        "role": { "type": "string", "enum": ["manager", "employee"] },
+        "department": { "type": "string", "maxLength": 80 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "email", "role", "department", "createdAt", "updatedAt"]
+    },
+    "TeamDirectoryEntry": {
+      "title": "TeamDirectoryEntry",
+      "description": "Non-PII directory record for displaying crew names and roles across shifts and deliveries.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "role": { "type": "string", "enum": ["manager", "employee"] },
+        "department": { "type": "string", "maxLength": 80 },
+        "visibility": { "type": "string", "enum": ["team"] },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "role", "department", "visibility", "updatedAt"]
+    },
+    "WorkOpportunity": {
+      "title": "WorkOpportunity",
+      "description": "Open or assigned catering event shift opportunity.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "category": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "eventName": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "venue": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "locations": { "type": "array", "description": "Optional bounded list of up to 15 work location addresses assigned to this shift." },
+        "eventDate": { "type": "string", "minLength": 4, "maxLength": 32 },
+        "startTime": { "type": "string", "minLength": 3, "maxLength": 16 },
+        "endTime": { "type": "string", "minLength": 3, "maxLength": 16 },
+        "roleNeeded": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "hourlyRate": { "type": "number" },
+        "slotsTotal": { "type": "number" },
+        "slotsFilled": { "type": "number" },
+        "dressCode": { "type": "string", "maxLength": 120 },
+        "notes": { "type": "string", "maxLength": 1000 },
+        "customFields": { "type": "array", "description": "Bounded list of up to 20 manager-defined custom field label/value pairs." },
+        "status": { "type": "string", "enum": ["open", "filled", "completed", "cancelled"] },
+        "visibility": { "type": "string", "enum": ["team"] },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "title", "eventName", "venue", "eventDate", "startTime", "endTime",
+        "roleNeeded", "hourlyRate", "slotsTotal", "slotsFilled", "dressCode",
+        "notes", "status", "visibility", "createdBy", "createdAt", "updatedAt"
+      ]
+    },
+    "OpportunityCategoryConfig": {
+      "title": "OpportunityCategoryConfig",
+      "description": "Manager-configurable work opportunity category and its associated catering roles.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "roles": { "type": "array", "description": "Bounded list of up to 30 role titles for this category." },
+        "sortOrder": { "type": "number" },
+        "visibility": { "type": "string", "enum": ["team"] },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "roles", "sortOrder", "visibility", "createdBy", "createdAt", "updatedAt"]
+    },
+    "OpportunityFieldDef": {
+      "title": "OpportunityFieldDef",
+      "description": "Manager-defined custom field added to the Post Work Opportunity form.",
+      "type": "object",
+      "properties": {
+        "label": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "fieldType": { "type": "string", "enum": ["text", "textarea", "number", "date", "time"] },
+        "placeholder": { "type": "string", "maxLength": 120 },
+        "required": { "type": "boolean" },
+        "sortOrder": { "type": "number" },
+        "visibility": { "type": "string", "enum": ["team"] },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["label", "fieldType", "placeholder", "required", "sortOrder", "visibility", "createdBy", "createdAt", "updatedAt"]
+    },
+    "ShiftClaim": {
+      "title": "ShiftClaim",
+      "description": "Employee claim or assignment for a specific catering work opportunity.",
+      "type": "object",
+      "properties": {
+        "opportunityId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "employeeName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "status": { "type": "string", "enum": ["claimed", "approved", "declined", "withdrawn"] },
+        "note": { "type": "string", "maxLength": 400 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["opportunityId", "userId", "employeeName", "status", "note", "createdAt", "updatedAt"]
+    },
+    "CateringStandard": {
+      "title": "CateringStandard",
+      "description": "Hospitality service, food safety, uniform, or allergen compliance standard.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "category": { "type": "string", "enum": ["Food Safety & HACCP", "Uniform & Grooming", "Buffet & Plating", "Guest Service", "Allergen Protocol"] },
+        "threshold": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "summary": { "type": "string", "minLength": 1, "maxLength": 600 },
+        "requirements": { "type": "array", "description": "Bounded list of up to 15 requirements." },
+        "mandatory": { "type": "boolean" },
+        "revision": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "visibility": { "type": "string", "enum": ["team"] },
+        "updatedBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "title", "category", "threshold", "summary", "requirements",
+        "mandatory", "revision", "visibility", "updatedBy", "createdAt", "updatedAt"
+      ]
+    },
+    "StandardAcknowledgment": {
+      "title": "StandardAcknowledgment",
+      "description": "Employee sign-off acknowledging a catering standard revision.",
+      "type": "object",
+      "properties": {
+        "standardId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "employeeName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "revision": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "acknowledgedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["standardId", "userId", "employeeName", "revision", "acknowledgedAt"]
+    },
+    "Procedure": {
+      "title": "Procedure",
+      "description": "Standard operating procedure (SOP) with ordered checklist steps.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "phase": { "type": "string", "enum": ["Pre-Event Prep", "Load-In & Staging", "Service Execution", "Breakdown & Sanitation", "Transport & Cold Chain"] },
+        "estimatedMinutes": { "type": "number" },
+        "summary": { "type": "string", "minLength": 1, "maxLength": 600 },
+        "steps": { "type": "array", "description": "Bounded ordered list of up to 20 SOP steps." },
+        "urgent": { "type": "boolean", "description": "Optional flag highlighting an urgent procedure update for crew notifications." },
+        "visibility": { "type": "string", "enum": ["team"] },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "title", "phase", "estimatedMinutes", "summary", "steps",
+        "visibility", "createdBy", "createdAt", "updatedAt"
+      ]
+    },
+    "ProcedureRun": {
+      "title": "ProcedureRun",
+      "description": "Live checklist execution record for a procedure during a catering event.",
+      "type": "object",
+      "properties": {
+        "procedureId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "eventName": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "operatorId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "operatorName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "completedStepIndices": { "type": "array", "description": "Bounded list of completed step indices (max 20)." },
+        "totalSteps": { "type": "number" },
+        "status": { "type": "string", "enum": ["in_progress", "completed"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "procedureId", "eventName", "operatorId", "operatorName",
+        "completedStepIndices", "totalSteps", "status", "createdAt", "updatedAt"
+      ]
+    },
+    "FleetVehicle": {
+      "title": "FleetVehicle",
+      "description": "Company-owned or event-rented vehicle used for catering transport and deliveries.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "ownership": { "type": "string", "enum": ["company", "rental"] },
+        "vehicleType": { "type": "string", "enum": ["Refrigerated Van", "Box Truck", "Cargo Van", "SUV / Catering Car", "Cold Trailer"] },
+        "licensePlate": { "type": "string", "maxLength": 32 },
+        "capacityNote": { "type": "string", "maxLength": 160 },
+        "refrigerated": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["available", "assigned", "maintenance", "returned"] },
+        "rentalVendor": { "type": "string", "maxLength": 100 },
+        "rentalConfirmation": { "type": "string", "maxLength": 64 },
+        "rentalStartDate": { "type": "string", "maxLength": 32 },
+        "rentalEndDate": { "type": "string", "maxLength": 32 },
+        "dailyRate": { "type": "number" },
+        "assignedEventName": { "type": "string", "maxLength": 140 },
+        "notes": { "type": "string", "maxLength": 600 },
+        "visibility": { "type": "string", "enum": ["team"] },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "name", "ownership", "vehicleType", "licensePlate", "capacityNote",
+        "refrigerated", "status", "rentalVendor", "rentalConfirmation",
+        "rentalStartDate", "rentalEndDate", "dailyRate", "assignedEventName",
+        "notes", "visibility", "createdBy", "createdAt", "updatedAt"
+      ]
+    },
+    "DeliveryDispatch": {
+      "title": "DeliveryDispatch",
+      "description": "Catering delivery run with vehicle assignment, equipment manifest, temperature logs, and chain of custody.",
+      "type": "object",
+      "properties": {
+        "eventName": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "clientName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "destinationAddress": { "type": "string", "minLength": 1, "maxLength": 240 },
+        "deliveryDate": { "type": "string", "minLength": 4, "maxLength": 32 },
+        "windowStart": { "type": "string", "minLength": 3, "maxLength": 16 },
+        "windowEnd": { "type": "string", "minLength": 3, "maxLength": 16 },
+        "guestCount": { "type": "number" },
+        "driverId": { "type": "string", "maxLength": 128 },
+        "driverName": { "type": "string", "maxLength": 120 },
+        "vehicleId": { "type": "string", "maxLength": 128 },
+        "vehicleName": { "type": "string", "maxLength": 120 },
+        "vehicleOwnership": { "type": "string", "enum": ["company", "rental"] },
+        "equipmentManifest": { "type": "array", "description": "Bounded list of up to 20 equipment items." },
+        "departureTempF": { "type": "string", "maxLength": 24 },
+        "arrivalTempF": { "type": "string", "maxLength": 24 },
+        "recipientName": { "type": "string", "maxLength": 120 },
+        "notes": { "type": "string", "maxLength": 800 },
+        "status": { "type": "string", "enum": ["scheduled", "packed", "in_transit", "delivered"] },
+        "visibility": { "type": "string", "enum": ["team"] },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "eventName", "clientName", "destinationAddress", "deliveryDate",
+        "windowStart", "windowEnd", "guestCount", "driverId", "driverName",
+        "vehicleId", "vehicleName", "vehicleOwnership", "equipmentManifest",
+        "departureTempF", "arrivalTempF", "recipientName", "notes", "status",
+        "visibility", "createdBy", "createdAt", "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private employee profiles storing PII (owner or admin read only)."
+    },
+    "/teamDirectory/{userId}": {
+      "schema": { "$ref": "#/entities/TeamDirectoryEntry" },
+      "description": "Non-PII team member directory for display names and roles."
+    },
+    "/opportunities/{opportunityId}": {
+      "schema": { "$ref": "#/entities/WorkOpportunity" },
+      "description": "Catering shift work opportunities."
+    },
+    "/opportunityCategories/{categoryId}": {
+      "schema": { "$ref": "#/entities/OpportunityCategoryConfig" },
+      "description": "Manager-editable work opportunity categories and their associated roles."
+    },
+    "/opportunityFieldDefs/{fieldId}": {
+      "schema": { "$ref": "#/entities/OpportunityFieldDef" },
+      "description": "Manager-defined custom fields for the Post Work Opportunity form."
+    },
+    "/opportunities/{opportunityId}/claims/{userId}": {
+      "schema": { "$ref": "#/entities/ShiftClaim" },
+      "description": "Employee claims for a catering shift."
+    },
+    "/standards/{standardId}": {
+      "schema": { "$ref": "#/entities/CateringStandard" },
+      "description": "Service and food safety standards."
+    },
+    "/standards/{standardId}/acknowledgments/{userId}": {
+      "schema": { "$ref": "#/entities/StandardAcknowledgment" },
+      "description": "Employee acknowledgments of catering standards."
+    },
+    "/procedures/{procedureId}": {
+      "schema": { "$ref": "#/entities/Procedure" },
+      "description": "Standard operating procedures (SOPs)."
+    },
+    "/procedures/{procedureId}/runs/{runId}": {
+      "schema": { "$ref": "#/entities/ProcedureRun" },
+      "description": "Live SOP checklist execution runs."
+    },
+    "/vehicles/{vehicleId}": {
+      "schema": { "$ref": "#/entities/FleetVehicle" },
+      "description": "Company-owned and event-rented catering vehicles."
+    },
+    "/deliveries/{deliveryId}": {
+      "schema": { "$ref": "#/entities/DeliveryDispatch" },
+      "description": "Catering delivery dispatches, manifests, and chain-of-custody logs."
+    }
+  }
+}

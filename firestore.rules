@@ -1,0 +1,646 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 1: Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Global Hardened Primitives ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isVerifiedUser() && request.auth.token.email == 'michaladickson@gmail.com';
+    }
+
+    function isManager() {
+      return isAdmin() || (
+        isVerifiedUser() &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'manager'
+      );
+    }
+
+    function isOwner(userId) {
+      return isVerifiedUser() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isStringList(val, maxLen) {
+      return val is list && val.size() <= maxLen && (val.size() == 0 || val[0] is string);
+    }
+
+    function isNumberList(val, maxLen) {
+      return val is list && val.size() <= maxLen && (val.size() == 0 || val[0] is number);
+    }
+
+    function isCustomFieldList(val, maxLen) {
+      return val is list && val.size() <= maxLen && (
+        val.size() == 0 || (
+          val[0] is map
+          && val[0].keys().hasAll(['label', 'value'])
+          && val[0].keys().hasOnly(['label', 'value'])
+          && val[0].label is string && val[0].label.size() >= 1 && val[0].label.size() <= 80
+          && val[0].value is string && val[0].value.size() <= 400
+        )
+      );
+    }
+
+    function isLocationsList(val, maxLen) {
+      return val is list && val.size() <= maxLen && (
+        val.size() == 0 || (
+          val[0] is string && val[0].size() >= 1 && val[0].size() <= 200
+        )
+      );
+    }
+
+    // --- Validation Blueprints (Anti-Update-Gap) ---
+    function isValidUserProfile(data) {
+      return data.keys().hasAll(['uid', 'displayName', 'email', 'role', 'department', 'phone', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'email', 'role', 'department', 'phone', 'createdAt', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 200
+        && data.role in ['manager', 'employee']
+        && data.department is string && data.department.size() <= 80
+        && data.phone is string && data.phone.size() <= 40
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTeamDirectoryEntry(data) {
+      return data.keys().hasAll(['uid', 'displayName', 'role', 'department', 'visibility', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'role', 'department', 'visibility', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120
+        && data.role in ['manager', 'employee']
+        && data.department is string && data.department.size() <= 80
+        && data.visibility == 'team'
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidOpportunity(data) {
+      return data.keys().hasAll([
+          'title', 'eventName', 'venue', 'eventDate', 'startTime', 'endTime',
+          'roleNeeded', 'hourlyRate', 'slotsTotal', 'slotsFilled', 'dressCode',
+          'notes', 'status', 'visibility', 'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'title', 'category', 'eventName', 'venue', 'locations', 'eventDate', 'startTime', 'endTime',
+          'roleNeeded', 'hourlyRate', 'slotsTotal', 'slotsFilled', 'dressCode',
+          'notes', 'customFields', 'status', 'visibility', 'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 140
+        && (!('category' in data) || (data.category is string && data.category.size() >= 1 && data.category.size() <= 80))
+        && data.eventName is string && data.eventName.size() >= 1 && data.eventName.size() <= 140
+        && data.venue is string && data.venue.size() >= 1 && data.venue.size() <= 200
+        && (!('locations' in data) || isLocationsList(data.locations, 15))
+        && data.eventDate is string && data.eventDate.size() >= 4 && data.eventDate.size() <= 32
+        && data.startTime is string && data.startTime.size() >= 3 && data.startTime.size() <= 16
+        && data.endTime is string && data.endTime.size() >= 3 && data.endTime.size() <= 16
+        && data.roleNeeded is string && data.roleNeeded.size() >= 1 && data.roleNeeded.size() <= 80
+        && data.hourlyRate is number && data.hourlyRate >= 0 && data.hourlyRate <= 500
+        && data.slotsTotal is number && data.slotsTotal >= 1 && data.slotsTotal <= 200
+        && data.slotsFilled is number && data.slotsFilled >= 0 && data.slotsFilled <= data.slotsTotal
+        && data.dressCode is string && data.dressCode.size() <= 120
+        && data.notes is string && data.notes.size() <= 1000
+        && (!('customFields' in data) || isCustomFieldList(data.customFields, 20))
+        && data.status in ['open', 'filled', 'completed', 'cancelled']
+        && data.visibility == 'team'
+        && isValidId(data.createdBy)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidOpportunityCategory(data) {
+      return data.keys().hasAll(['name', 'roles', 'sortOrder', 'visibility', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['name', 'roles', 'sortOrder', 'visibility', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 80
+        && isStringList(data.roles, 30)
+        && data.sortOrder is number && data.sortOrder >= 0 && data.sortOrder <= 1000
+        && data.visibility == 'team'
+        && isValidId(data.createdBy)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidOpportunityFieldDef(data) {
+      return data.keys().hasAll(['label', 'fieldType', 'placeholder', 'required', 'sortOrder', 'visibility', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['label', 'fieldType', 'placeholder', 'required', 'sortOrder', 'visibility', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.label is string && data.label.size() >= 1 && data.label.size() <= 80
+        && data.fieldType in ['text', 'textarea', 'number', 'date', 'time']
+        && data.placeholder is string && data.placeholder.size() <= 120
+        && data.required is bool
+        && data.sortOrder is number && data.sortOrder >= 0 && data.sortOrder <= 1000
+        && data.visibility == 'team'
+        && isValidId(data.createdBy)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidShiftClaim(data, opportunityId, userId) {
+      return data.keys().hasAll(['opportunityId', 'userId', 'employeeName', 'status', 'note', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['opportunityId', 'userId', 'employeeName', 'status', 'note', 'createdAt', 'updatedAt'])
+        && data.opportunityId == opportunityId
+        && data.userId == userId
+        && data.employeeName is string && data.employeeName.size() >= 1 && data.employeeName.size() <= 120
+        && data.status in ['claimed', 'approved', 'declined', 'withdrawn']
+        && data.note is string && data.note.size() <= 400
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidStandard(data) {
+      return data.keys().hasAll([
+          'title', 'category', 'threshold', 'summary', 'requirements',
+          'mandatory', 'revision', 'visibility', 'updatedBy', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'title', 'category', 'threshold', 'summary', 'requirements',
+          'mandatory', 'revision', 'visibility', 'updatedBy', 'createdAt', 'updatedAt'
+        ])
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 140
+        && data.category in ['Food Safety & HACCP', 'Uniform & Grooming', 'Buffet & Plating', 'Guest Service', 'Allergen Protocol']
+        && data.threshold is string && data.threshold.size() >= 1 && data.threshold.size() <= 160
+        && data.summary is string && data.summary.size() >= 1 && data.summary.size() <= 600
+        && isStringList(data.requirements, 15)
+        && data.mandatory is bool
+        && data.revision is string && data.revision.size() >= 1 && data.revision.size() <= 32
+        && data.visibility == 'team'
+        && isValidId(data.updatedBy)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAcknowledgment(data, standardId, userId) {
+      return data.keys().hasAll(['standardId', 'userId', 'employeeName', 'revision', 'acknowledgedAt'])
+        && data.keys().hasOnly(['standardId', 'userId', 'employeeName', 'revision', 'acknowledgedAt'])
+        && data.standardId == standardId
+        && data.userId == userId
+        && data.employeeName is string && data.employeeName.size() >= 1 && data.employeeName.size() <= 120
+        && data.revision is string && data.revision.size() >= 1 && data.revision.size() <= 32
+        && data.acknowledgedAt is timestamp;
+    }
+
+    function isValidProcedure(data) {
+      return data.keys().hasAll([
+          'title', 'phase', 'estimatedMinutes', 'summary', 'steps',
+          'visibility', 'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'title', 'phase', 'estimatedMinutes', 'summary', 'steps', 'urgent',
+          'visibility', 'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 140
+        && data.phase in ['Pre-Event Prep', 'Load-In & Staging', 'Service Execution', 'Breakdown & Sanitation', 'Transport & Cold Chain']
+        && data.estimatedMinutes is number && data.estimatedMinutes >= 1 && data.estimatedMinutes <= 600
+        && data.summary is string && data.summary.size() >= 1 && data.summary.size() <= 600
+        && isStringList(data.steps, 20)
+        && (!('urgent' in data) || data.urgent is bool)
+        && data.visibility == 'team'
+        && isValidId(data.createdBy)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidProcedureRun(data, procedureId) {
+      return data.keys().hasAll([
+          'procedureId', 'eventName', 'operatorId', 'operatorName',
+          'completedStepIndices', 'totalSteps', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'procedureId', 'eventName', 'operatorId', 'operatorName',
+          'completedStepIndices', 'totalSteps', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.procedureId == procedureId
+        && data.eventName is string && data.eventName.size() >= 1 && data.eventName.size() <= 140
+        && isValidId(data.operatorId)
+        && data.operatorName is string && data.operatorName.size() >= 1 && data.operatorName.size() <= 120
+        && isNumberList(data.completedStepIndices, 20)
+        && data.totalSteps is number && data.totalSteps >= 1 && data.totalSteps <= 20
+        && data.status in ['in_progress', 'completed']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidVehicle(data) {
+      return data.keys().hasAll([
+          'name', 'ownership', 'vehicleType', 'licensePlate', 'capacityNote',
+          'refrigerated', 'status', 'rentalVendor', 'rentalConfirmation',
+          'rentalStartDate', 'rentalEndDate', 'dailyRate', 'assignedEventName',
+          'notes', 'visibility', 'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'name', 'ownership', 'vehicleType', 'licensePlate', 'capacityNote',
+          'refrigerated', 'status', 'rentalVendor', 'rentalConfirmation',
+          'rentalStartDate', 'rentalEndDate', 'dailyRate', 'assignedEventName',
+          'notes', 'visibility', 'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && data.ownership in ['company', 'rental']
+        && data.vehicleType in ['Refrigerated Van', 'Box Truck', 'Cargo Van', 'SUV / Catering Car', 'Cold Trailer']
+        && data.licensePlate is string && data.licensePlate.size() <= 32
+        && data.capacityNote is string && data.capacityNote.size() <= 160
+        && data.refrigerated is bool
+        && data.status in ['available', 'assigned', 'maintenance', 'returned']
+        && data.rentalVendor is string && data.rentalVendor.size() <= 100
+        && data.rentalConfirmation is string && data.rentalConfirmation.size() <= 64
+        && data.rentalStartDate is string && data.rentalStartDate.size() <= 32
+        && data.rentalEndDate is string && data.rentalEndDate.size() <= 32
+        && data.dailyRate is number && data.dailyRate >= 0 && data.dailyRate <= 10000
+        && data.assignedEventName is string && data.assignedEventName.size() <= 140
+        && data.notes is string && data.notes.size() <= 600
+        && data.visibility == 'team'
+        && isValidId(data.createdBy)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidDelivery(data) {
+      return data.keys().hasAll([
+          'eventName', 'clientName', 'destinationAddress', 'deliveryDate',
+          'windowStart', 'windowEnd', 'guestCount', 'driverId', 'driverName',
+          'vehicleId', 'vehicleName', 'vehicleOwnership', 'equipmentManifest',
+          'departureTempF', 'arrivalTempF', 'recipientName', 'notes', 'status',
+          'visibility', 'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'eventName', 'clientName', 'destinationAddress', 'deliveryDate',
+          'windowStart', 'windowEnd', 'guestCount', 'driverId', 'driverName',
+          'vehicleId', 'vehicleName', 'vehicleOwnership', 'equipmentManifest',
+          'departureTempF', 'arrivalTempF', 'recipientName', 'notes', 'status',
+          'visibility', 'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && data.eventName is string && data.eventName.size() >= 1 && data.eventName.size() <= 140
+        && data.clientName is string && data.clientName.size() >= 1 && data.clientName.size() <= 120
+        && data.destinationAddress is string && data.destinationAddress.size() >= 1 && data.destinationAddress.size() <= 240
+        && data.deliveryDate is string && data.deliveryDate.size() >= 4 && data.deliveryDate.size() <= 32
+        && data.windowStart is string && data.windowStart.size() >= 3 && data.windowStart.size() <= 16
+        && data.windowEnd is string && data.windowEnd.size() >= 3 && data.windowEnd.size() <= 16
+        && data.guestCount is number && data.guestCount >= 1 && data.guestCount <= 50000
+        && data.driverId is string && data.driverId.size() <= 128
+        && data.driverName is string && data.driverName.size() <= 120
+        && data.vehicleId is string && data.vehicleId.size() <= 128
+        && data.vehicleName is string && data.vehicleName.size() <= 120
+        && data.vehicleOwnership in ['company', 'rental']
+        && isStringList(data.equipmentManifest, 20)
+        && data.departureTempF is string && data.departureTempF.size() <= 24
+        && data.arrivalTempF is string && data.arrivalTempF.size() <= 24
+        && data.recipientName is string && data.recipientName.size() <= 120
+        && data.notes is string && data.notes.size() <= 800
+        && data.status in ['scheduled', 'packed', 'in_transit', 'delivered']
+        && data.visibility == 'team'
+        && isValidId(data.createdBy)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // --- 1. Private User Profiles (PII Isolated) ---
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isVerifiedUser()
+        && isValidId(userId)
+        && isValidUserProfile(incoming())
+        && incoming().uid == request.auth.uid
+        && userId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (incoming().role == 'employee' || isAdmin());
+      allow update: if isVerifiedUser()
+        && isValidId(userId)
+        && isValidUserProfile(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action: Admin role/profile management
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'role', 'department', 'phone', 'updatedAt'])) ||
+          // Action: Self profile update (role strictly immutable)
+          (isOwner(userId) && incoming().role == existing().role && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'department', 'phone', 'updatedAt']))
+        );
+      allow delete: if isAdmin() && isValidId(userId);
+    }
+
+    // --- 2. Non-PII Team Directory ---
+    match /teamDirectory/{userId} {
+      allow get: if isVerifiedUser() && isValidId(userId) && existing().visibility == 'team';
+      allow list: if isVerifiedUser() && existing().visibility == 'team';
+      allow create: if isVerifiedUser()
+        && isValidId(userId)
+        && isValidTeamDirectoryEntry(incoming())
+        && incoming().uid == request.auth.uid
+        && userId == request.auth.uid
+        && incoming().updatedAt == request.time
+        && (incoming().role == 'employee' || isAdmin());
+      allow update: if isVerifiedUser()
+        && isValidId(userId)
+        && isValidTeamDirectoryEntry(incoming())
+        && incoming().uid == existing().uid
+        && incoming().updatedAt == request.time
+        && (
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'role', 'department', 'updatedAt'])) ||
+          (isOwner(userId) && incoming().role == existing().role && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'department', 'updatedAt']))
+        );
+      allow delete: if isAdmin() && isValidId(userId);
+    }
+
+    // --- 3. Work Opportunities & Shift Claims ---
+    match /opportunities/{opportunityId} {
+      allow get: if isVerifiedUser() && isValidId(opportunityId) && existing().visibility == 'team';
+      allow list: if isVerifiedUser() && existing().visibility == 'team';
+      allow create: if isVerifiedUser()
+        && isValidId(opportunityId)
+        && isValidOpportunity(incoming())
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && isManager();
+      allow update: if isVerifiedUser()
+        && isValidId(opportunityId)
+        && isValidOpportunity(incoming())
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action: Admin full override (including terminal states)
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly([
+            'title', 'category', 'eventName', 'venue', 'locations', 'eventDate', 'startTime', 'endTime',
+            'roleNeeded', 'hourlyRate', 'slotsTotal', 'slotsFilled', 'dressCode',
+            'notes', 'customFields', 'status', 'updatedAt'
+          ])) ||
+          // Action: Manager edit on non-terminal opportunity
+          (isManager() && existing().status != 'completed' && existing().status != 'cancelled'
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'title', 'category', 'eventName', 'venue', 'locations', 'eventDate', 'startTime', 'endTime',
+              'roleNeeded', 'hourlyRate', 'slotsTotal', 'slotsFilled', 'dressCode',
+              'notes', 'customFields', 'status', 'updatedAt'
+            ])) ||
+          // Action: Employee atomic slot adjustment alongside claim write
+          (existing().status == 'open'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['slotsFilled', 'status', 'updatedAt'])
+            && existsAfter(/databases/$(database)/documents/opportunities/$(opportunityId)/claims/$(request.auth.uid)))
+        );
+      allow delete: if isVerifiedUser() && isValidId(opportunityId) && isManager();
+
+      match /claims/{userId} {
+        allow get: if isVerifiedUser() && isValidId(opportunityId) && isValidId(userId) && (isOwner(userId) || isManager());
+        allow list: if isVerifiedUser() && (existing().userId == request.auth.uid || isAdmin());
+        allow create: if isVerifiedUser()
+          && isValidId(opportunityId)
+          && isValidId(userId)
+          && isValidShiftClaim(incoming(), opportunityId, userId)
+          && userId == request.auth.uid
+          && incoming().status == 'claimed'
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/opportunities/$(opportunityId));
+        allow update: if isVerifiedUser()
+          && isValidId(opportunityId)
+          && isValidId(userId)
+          && isValidShiftClaim(incoming(), opportunityId, userId)
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            // Action: Manager approve/decline claim
+            (isManager() && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'note', 'updatedAt'])) ||
+            // Action: Employee withdraw or re-claim own shift
+            (isOwner(userId) && incoming().status in ['claimed', 'withdrawn']
+              && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'note', 'updatedAt']))
+          );
+        allow delete: if isVerifiedUser() && isValidId(opportunityId) && isValidId(userId) && (isOwner(userId) || isManager());
+      }
+    }
+
+    // --- 3b. Manager-Editable Work Opportunity Categories & Roles ---
+    match /opportunityCategories/{categoryId} {
+      allow get: if isVerifiedUser() && isValidId(categoryId) && existing().visibility == 'team';
+      allow list: if isVerifiedUser() && existing().visibility == 'team';
+      allow create: if isVerifiedUser()
+        && isValidId(categoryId)
+        && isValidOpportunityCategory(incoming())
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && isManager();
+      allow update: if isVerifiedUser()
+        && isValidId(categoryId)
+        && isValidOpportunityCategory(incoming())
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && isManager()
+        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'roles', 'sortOrder', 'updatedAt']);
+      allow delete: if isVerifiedUser() && isValidId(categoryId) && isManager();
+    }
+
+    // --- 3c. Manager-Defined Custom Fields for Post Work Opportunity ---
+    match /opportunityFieldDefs/{fieldId} {
+      allow get: if isVerifiedUser() && isValidId(fieldId) && existing().visibility == 'team';
+      allow list: if isVerifiedUser() && existing().visibility == 'team';
+      allow create: if isVerifiedUser()
+        && isValidId(fieldId)
+        && isValidOpportunityFieldDef(incoming())
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && isManager();
+      allow update: if isVerifiedUser()
+        && isValidId(fieldId)
+        && isValidOpportunityFieldDef(incoming())
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && isManager()
+        && incoming().diff(existing()).affectedKeys().hasOnly(['label', 'fieldType', 'placeholder', 'required', 'sortOrder', 'updatedAt']);
+      allow delete: if isVerifiedUser() && isValidId(fieldId) && isManager();
+    }
+
+    // --- 4. Catering Standards & Acknowledgments ---
+    match /standards/{standardId} {
+      allow get: if isVerifiedUser() && isValidId(standardId) && existing().visibility == 'team';
+      allow list: if isVerifiedUser() && existing().visibility == 'team';
+      allow create: if isVerifiedUser()
+        && isValidId(standardId)
+        && isValidStandard(incoming())
+        && incoming().updatedBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && isManager();
+      allow update: if isVerifiedUser()
+        && isValidId(standardId)
+        && isValidStandard(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedBy == request.auth.uid
+        && incoming().updatedAt == request.time
+        && isManager()
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'title', 'category', 'threshold', 'summary', 'requirements',
+          'mandatory', 'revision', 'updatedBy', 'updatedAt'
+        ]);
+      allow delete: if isVerifiedUser() && isValidId(standardId) && isManager();
+
+      match /acknowledgments/{userId} {
+        allow get: if isVerifiedUser() && isValidId(standardId) && isValidId(userId) && (isOwner(userId) || isManager());
+        allow list: if isVerifiedUser() && (existing().userId == request.auth.uid || isAdmin());
+        allow create: if isVerifiedUser()
+          && isValidId(standardId)
+          && isValidId(userId)
+          && isValidAcknowledgment(incoming(), standardId, userId)
+          && userId == request.auth.uid
+          && incoming().acknowledgedAt == request.time
+          && exists(/databases/$(database)/documents/standards/$(standardId));
+        allow update: if isVerifiedUser()
+          && isValidId(standardId)
+          && isValidId(userId)
+          && isValidAcknowledgment(incoming(), standardId, userId)
+          && userId == request.auth.uid
+          && incoming().acknowledgedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['revision', 'employeeName', 'acknowledgedAt']);
+        allow delete: if isAdmin() && isValidId(standardId) && isValidId(userId);
+      }
+    }
+
+    // --- 5. Procedures (SOPs) & Execution Runs ---
+    match /procedures/{procedureId} {
+      allow get: if isVerifiedUser() && isValidId(procedureId) && existing().visibility == 'team';
+      allow list: if isVerifiedUser() && existing().visibility == 'team';
+      allow create: if isVerifiedUser()
+        && isValidId(procedureId)
+        && isValidProcedure(incoming())
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && isManager();
+      allow update: if isVerifiedUser()
+        && isValidId(procedureId)
+        && isValidProcedure(incoming())
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && isManager()
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'title', 'phase', 'estimatedMinutes', 'summary', 'steps', 'urgent', 'updatedAt'
+        ]);
+      allow delete: if isVerifiedUser() && isValidId(procedureId) && isManager();
+
+      match /runs/{runId} {
+        allow get: if isVerifiedUser() && isValidId(procedureId) && isValidId(runId) && (existing().operatorId == request.auth.uid || isManager());
+        allow list: if isVerifiedUser() && (existing().operatorId == request.auth.uid || isAdmin());
+        allow create: if isVerifiedUser()
+          && isValidId(procedureId)
+          && isValidId(runId)
+          && isValidProcedureRun(incoming(), procedureId)
+          && incoming().operatorId == request.auth.uid
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/procedures/$(procedureId));
+        allow update: if isVerifiedUser()
+          && isValidId(procedureId)
+          && isValidId(runId)
+          && isValidProcedureRun(incoming(), procedureId)
+          && incoming().operatorId == existing().operatorId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['completedStepIndices', 'status', 'eventName', 'updatedAt'])) ||
+            (existing().operatorId == request.auth.uid && existing().status != 'completed'
+              && incoming().diff(existing()).affectedKeys().hasOnly(['completedStepIndices', 'status', 'updatedAt']))
+          );
+        allow delete: if isVerifiedUser() && isValidId(procedureId) && isValidId(runId) && (existing().operatorId == request.auth.uid || isManager());
+      }
+    }
+
+    // --- 6. Fleet & Event Vehicle Rentals ---
+    match /vehicles/{vehicleId} {
+      allow get: if isVerifiedUser() && isValidId(vehicleId) && existing().visibility == 'team';
+      allow list: if isVerifiedUser() && existing().visibility == 'team';
+      allow create: if isVerifiedUser()
+        && isValidId(vehicleId)
+        && isValidVehicle(incoming())
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && isManager();
+      allow update: if isVerifiedUser()
+        && isValidId(vehicleId)
+        && isValidVehicle(incoming())
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly([
+            'name', 'ownership', 'vehicleType', 'licensePlate', 'capacityNote',
+            'refrigerated', 'status', 'rentalVendor', 'rentalConfirmation',
+            'rentalStartDate', 'rentalEndDate', 'dailyRate', 'assignedEventName',
+            'notes', 'updatedAt'
+          ])) ||
+          (isManager() && existing().status != 'returned' && incoming().diff(existing()).affectedKeys().hasOnly([
+            'name', 'ownership', 'vehicleType', 'licensePlate', 'capacityNote',
+            'refrigerated', 'status', 'rentalVendor', 'rentalConfirmation',
+            'rentalStartDate', 'rentalEndDate', 'dailyRate', 'assignedEventName',
+            'notes', 'updatedAt'
+          ]))
+        );
+      allow delete: if isVerifiedUser() && isValidId(vehicleId) && isManager();
+    }
+
+    // --- 7. Delivery Dispatches ---
+    match /deliveries/{deliveryId} {
+      allow get: if isVerifiedUser() && isValidId(deliveryId) && existing().visibility == 'team';
+      allow list: if isVerifiedUser() && existing().visibility == 'team';
+      allow create: if isVerifiedUser()
+        && isValidId(deliveryId)
+        && isValidDelivery(incoming())
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && isManager();
+      allow update: if isVerifiedUser()
+        && isValidId(deliveryId)
+        && isValidDelivery(incoming())
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action: Admin full override (including terminal delivered state)
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly([
+            'eventName', 'clientName', 'destinationAddress', 'deliveryDate',
+            'windowStart', 'windowEnd', 'guestCount', 'driverId', 'driverName',
+            'vehicleId', 'vehicleName', 'vehicleOwnership', 'equipmentManifest',
+            'departureTempF', 'arrivalTempF', 'recipientName', 'notes', 'status', 'updatedAt'
+          ])) ||
+          // Action: Manager dispatch edit on non-delivered run
+          (isManager() && existing().status != 'delivered' && incoming().diff(existing()).affectedKeys().hasOnly([
+            'eventName', 'clientName', 'destinationAddress', 'deliveryDate',
+            'windowStart', 'windowEnd', 'guestCount', 'driverId', 'driverName',
+            'vehicleId', 'vehicleName', 'vehicleOwnership', 'equipmentManifest',
+            'departureTempF', 'arrivalTempF', 'recipientName', 'notes', 'status', 'updatedAt'
+          ])) ||
+          // Action: Crew/Driver chain-of-custody progression on non-delivered run
+          (existing().status != 'delivered' && incoming().diff(existing()).affectedKeys().hasOnly([
+            'status', 'departureTempF', 'arrivalTempF', 'recipientName', 'notes', 'updatedAt'
+          ]))
+        );
+      allow delete: if isVerifiedUser() && isValidId(deliveryId) && isManager();
+    }
+  }
+}

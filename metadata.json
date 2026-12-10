@@ -1,0 +1,8 @@
+{
+  "name": "Mise & Dispatch",
+  "description": "Catering service employee management platform for work opportunities, food safety standards, operational procedures, fleet rentals, and delivery dispatch.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
